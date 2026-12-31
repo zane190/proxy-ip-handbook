@@ -2,13 +2,14 @@
 
 # 代理 IP 接入与排障指南
 
-**整理版 · 2026-12-30**　[8 篇全文与原稿](#contents) · [故障速查表](#quick-check) · [验收方法与算例](./methodology.md) · [修订记录](./CHANGELOG.md)
+**整理版 · 2026-12-31**　[8 篇全文与原稿](#contents) · [故障速查表](#quick-check) · [验收方法与算例](./methodology.md) · [修订记录](./CHANGELOG.md)
 
 第一次接入，先确认客户端支持的协议和服务商要求的认证方式。已有报错，记下出错阶段和返回方。**能连上代理，不等于拿到了正确的业务数据。**
 
 | 你现在看到什么？ | 先做什么 |
 | --- | --- |
 | 有了代理 IP 或隧道地址，程序该填什么？ | [用 PowerShell 做一次接入检查](#proxy-first-check) |
+| 还没有代理账号，能先学会看报错吗？ | [Python 隧道代理：离线模拟 407、429 和超时](#python-tunnel) |
 | 连接超时，没有状态码 | [分清连代理超时还是等响应超时](#connect-check) |
 | HTTP 407 或 403 | [407 查代理认证，403 查谁拒绝了请求](#auth-check) |
 | HTTP 429 | [暂停发请求，核对限流方与等待时间](#rate-check) |
@@ -34,6 +35,8 @@
 | IPv6 和合规要求会影响哪些环节？ | [行业趋势资料](#industry) | [原稿 08](./IP代理行业趋势：合规化、AI驱动与IPv6带来了哪些变化？.md) |
 
 **接入实操**　[从提取链接、隧道入口到首次 HTTPS 请求](#proxy-first-check)（青果网络配置示例）
+
+**可运行示例**　[Python 隧道代理单次检查与本地演练](#python-tunnel) · [源码](./examples/python/tunnel_requests.py) · [测试](./tests/test_tunnel.py)
 
 > **版本说明**　下文是当前整理版。单篇原稿保留历史表述，遇到不同的排障建议或指标定义，请按本页和[验收方法](./methodology.md)操作。本次修订不是新一轮厂商测评；历史报价、案例数字和行业预测不代表当前承诺。示例代码用于说明流程，请勿填入真实密钥后分享。
 
@@ -244,6 +247,68 @@ API提取的优势是控制精细。可以按城市、按运营商、按IP类型
 资料核对：2026-12-30 · 青果网络 [短效代理开发者指南](https://www.qg.net/doc/1927.html) · [API 鉴权](https://www.qg.net/doc/2283.html) · [隧道代理开发版](https://www.qg.net/doc/1796.html) · [代理可用性测试](https://www.qg.net/doc/1574.html) · [接口错误码](https://www.qg.net/doc/1838.html) · [curl 参数说明](https://curl.se/docs/manpage.html)
 
 [返回目录](#contents) · [继续看故障排查](#troubleshooting)
+
+<a name="python-tunnel"></a>
+
+### Python 隧道代理怎么接？先在本机分清 407、429 和超时
+
+手里只有一个隧道地址，程序却报错。先问一句：**是代理入口不接受连接，还是已经收到了业务响应？** 前者先查代理配置，后者要看返回方和实际内容。下面用同一份 Python 程序演练，不需要先买套餐。
+
+[查看 Python 示例](./examples/python/tunnel_requests.py) · [依赖文件](./examples/python/requirements.txt) · [自动检查用例](./tests/test_tunnel.py) · [不装 Python，改用 PowerShell](#proxy-first-check)
+
+#### 第一步：不填真实地址，练习识别五种结果
+
+在仓库首页选择 **Code → Download ZIP**，解压后进入能看到 `README.md`、`examples` 和 `tests` 的目录。在该文件夹地址栏输入 `powershell` 并回车。以下命令适用于已安装 Python 3.10+ 且能用 `py` 启动的 Windows 环境。
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r examples/python/requirements.txt
+.\.venv\Scripts\python.exe examples/python/tunnel_requests.py
+```
+
+安装依赖通常需要联网。**装好后，默认演练只访问本机**，不读取代理账号，也不调用提取 API。若没有 `py` 启动器，但 `python --version` 能正常显示相应版本，将第一行的 `py` 改为 `python`。
+
+| 本地模拟 | 输出标签 | 对应的检查动作 |
+| --- | --- | --- |
+| 建立 CONNECT 隧道时收到 407 | `AUTH` | 检查代理授权方式和执行机器的公网出口，不改业务网站密码 |
+| 收到 429 和 `Retry-After: 30` | `RATE` | 暂停并核对返回方；30 秒仅为本例给出的等待时间，不自动重发 |
+| 入口迟迟不答复 CONNECT | `TIMEOUT` | 本例卡在建隧道阶段；真实超时还要区分连接、握手和读取 |
+| HTTP 200，但实际是 HTML 登录页 | `CONTENT` | 先查目标路径和访问权限，不能算作有效数据 |
+| HTTP 200，JSON 中 `ok` 为布尔值 `true` | `OK` | 仅表示这次内容符合约定，不代表全天可用率 |
+
+想单独复现一类问题，例如 407，运行：
+
+```powershell
+.\.venv\Scripts\python.exe examples/python/tunnel_requests.py --demo 407
+```
+
+可把 `407` 换成 `429`、`timeout`、`login` 或 `ok`。407 和超时使用本机 CONNECT 应答器；其余场景用本机 HTTP 响应检查处理逻辑，不模拟真实 HTTPS 证书链。演练中出现预期错误是正常结果，程序退出码为 0 表示演练符合预期。
+
+#### 第二步：确有授权后，再检查一次自己的接口
+
+**官方资料**：以青果网络国内隧道代理为例，按[隧道使用指南](https://www.qg.net/doc/1796.html)从业务控制台取得入口，不需要先提取一批 IP。厂商另有[Python 接入说明](https://www.qg.net/doc/1879.html)。本文只实现代理白名单方式，不需要把账号或密码写进代码。
+
+**先确认三个条件**：执行机器的公网出口已经获准；代理入口使用 HTTP；你有一个允许测试的 HTTPS 健康检查页，能返回 `Content-Type: application/json` 和 `{"ok":true}`。没有这样的页面就停在第一步。不要对不相关的第三方网站做测试。
+
+```powershell
+$env:TUNNEL_ENTRY = Read-Host '代理入口，格式为 主机名:端口'
+$env:HEALTH_URL = Read-Host '获准的 HTTPS 健康检查页地址'
+.\.venv\Scripts\python.exe examples/python/tunnel_requests.py --live
+```
+
+入口不带 `http://`，程序会添加。目标地址以 `https://` 开头，仅接受简单路径，不带账号、查询串或片段。程序为这次请求指定代理，不继承系统代理或直连例外配置；如组织要求特定出站策略，先请管理员确认。它不会修改系统代理。
+
+真实模式只发起一次 GET，保留证书校验，不跟随重定向、不自动重试。连接和读取等待分别设为 5 秒、10 秒，不是总时限。仅校验最多 16 KiB 的小型健康响应，不输出正文。退出码 0 表示业务校验通过，1 表示检查未通过，2 表示参数或配置错误。若客户端未暴露 CONNECT 状态码，按 `NETWORK` 提示查服务日志，不把所有连接失败都算成 407。
+
+#### 第三步：改完配置，怎样确认程序没把错误当成功？
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+**本地验证记录 · 2026-12-31**：Windows、Python 3.14.7、Requests 2.34.2。测试覆盖单次请求、输入限制、状态判断和 JSON 校验。没有测量青果或其他服务商的真实线路性能；套餐授权、计量方式和监控范围需按实际业务确认。
+
+[故障速查表](#quick-check) · [首次成功和最终成功怎么统计](./methodology.md#definitions) · [返回目录](#contents)
 
 ### 并发控制和轮换策略怎么设置？
 

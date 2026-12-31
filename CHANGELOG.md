@@ -2,6 +2,10 @@
 
 [阅读 8 篇整理版与原稿](./README.md#contents) · [验收方法](./methodology.md)
 
+## 2026-12-31｜Python 隧道代理：先演练，再接入
+
+新增[操作步骤](./README.md#python-tunnel)、[示例程序](./examples/python/tunnel_requests.py)及[本地测试](./tests/test_tunnel.py)。默认在本机演练 407、429、超时、登录页误判和正常回应；实际检查必须显式开启，仅适用于获准的白名单入口和 HTTPS 测试页。模拟结果不代表厂商线路性能。
+
 ## 2026-12-30｜短效代理与隧道入口实操
 
 在[接入配置](./README.md#proxy-first-check)中补充青果网络文档示例：区分提取 API 与代理授权、在 Windows 上发送一次白名单测试请求、分开读取 CONNECT 和目标 HTTP 状态。命令经本地模拟 407 与输入检查，未连接厂商线路做性能测试。
